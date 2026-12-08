@@ -7,6 +7,7 @@ import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.StrictMode;
 import android.os.Environment;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
@@ -53,6 +54,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder().build());
         webView = new WebView(this);
         setContentView(webView);
         initTextToSpeech();
@@ -340,6 +342,26 @@ public class MainActivity extends AppCompatActivity {
 
     private class AndroidAppBridge {
         @JavascriptInterface
+        public boolean openPdfExternally(String fileName, String base64Pdf) {
+            try {
+                byte[] pdfBytes = Base64.decode(base64Pdf, Base64.DEFAULT);
+                File dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dlDir.exists()) dlDir.mkdirs();
+                String safeName = (fileName != null && !fileName.trim().isEmpty()) ? fileName.trim() : ("SmartGyan_" + System.currentTimeMillis() + ".pdf");
+                File outFile = new File(dlDir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    fos.write(pdfBytes);
+                }
+                Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                viewIntent.setDataAndType(Uri.fromFile(outFile), "application/pdf");
+                viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(viewIntent, "Open PDF with"));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        @JavascriptInterface
         public void requestMicPermission() {
             runOnUiThread(() -> requestRuntimeMediaPermissionsIfNeeded());
         }
@@ -375,4 +397,4 @@ public class MainActivity extends AppCompatActivity {
         if (ttsEngine != null) { ttsEngine.stop(); ttsEngine.shutdown(); ttsEngine = null; }
         super.onDestroy();
     }
-                }
+                        }
