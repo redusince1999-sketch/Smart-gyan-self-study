@@ -13,42 +13,25 @@ jobs:
       - name: 1. Checkout Repository
         uses: actions/checkout@v4
 
-      - name: 2. Ensure www/index.html Exists
+      - name: 2. Ensure www/index.html Exists & Synced
         run: |
           mkdir -p www
-          if [ ! -f www/index.html ] && [ -f index.html ]; then
+          if [ -f index.html ]; then
             cp index.html www/index.html
-          elif [ ! -f www/index.html ]; then
+          elif [ -f www/index.html ]; then
+            cp www/index.html index.html
+          else
             echo "<h1>Smart gyan Self Study</h1>" > www/index.html
+            cp www/index.html index.html
           fi
 
-      - name: 3. Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: 4. Setup Java 17
+      - name: 3. Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "17"
 
-      - name: 5. Setup Android SDK
-        run: |
-          set -e
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_ROOT"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools:$SDK_ROOT/emulator" >> "$GITHUB_PATH"
-
-          SDKMANAGER_BIN=$(find "$SDK_ROOT" -name "sdkmanager" -type f -executable 2>/dev/null | head -n 1 || true)
-          if [ -n "$SDKMANAGER_BIN" ]; then
-            (yes || true) | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0" || true
-          fi
-
-      - name: 6. Prepare Gradle Android Project & Sync Assets
+      - name: 4. Prepare Gradle Android Project & Sync Assets
         run: |
           set -e
           mkdir -p android/app/src/main/java/com/smartgyan/selfstudy android/app/src/main/assets
@@ -148,13 +131,9 @@ jobs:
           </manifest>
           EOF
 
-          if [ -f www/index.html ]; then
-            cp www/index.html android/app/src/main/assets/index.html
-          elif [ -f index.html ]; then
-            cp index.html android/app/src/main/assets/index.html
-          fi
+          cp index.html android/app/src/main/assets/index.html
 
-      - name: 7. Build Debug APK
+      - name: 5. Build Debug APK
         run: |
           set -e
           cd android
@@ -164,8 +143,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
-      - name: 8. Upload APK Artifact
+      - name: 6. Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Smart-gyan-Self-Study-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
