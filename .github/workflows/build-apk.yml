@@ -31,7 +31,18 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: 4. Prepare Gradle Android Project & Sync Assets
+      - name: 4. Cache Gradle Packages & Wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-v8.7-agp8.3.2-${{ runner.os }}-${{ hashFiles('**/build.gradle', '**/settings.gradle') }}
+          restore-keys: |
+            gradle-v8.7-agp8.3.2-${{ runner.os }}-
+            gradle-
+
+      - name: 5. Prepare Gradle Android Project & Sync Assets
         run: |
           set -e
           mkdir -p android/app/src/main/java/com/smartgyan/selfstudy android/app/src/main/assets
@@ -45,6 +56,7 @@ jobs:
           buildscript {
               repositories {
                   google()
+                  maven { url 'https://maven.aliyun.com/repository/central' }
                   mavenCentral()
               }
               dependencies {
@@ -54,6 +66,7 @@ jobs:
           allprojects {
               repositories {
                   google()
+                  maven { url 'https://maven.aliyun.com/repository/central' }
                   mavenCentral()
               }
           }
@@ -62,6 +75,7 @@ jobs:
           cat <<'EOF' > android/gradle.properties
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           android.useAndroidX=true
+          org.gradle.daemon=false
           EOF
 
           cat <<'EOF' > android/app/build.gradle
@@ -133,7 +147,7 @@ jobs:
 
           cp index.html android/app/src/main/assets/index.html
 
-      - name: 5. Build Debug APK
+      - name: 6. Build Debug APK with Retry on 429 Rate Limit
         run: |
           set -e
           cd android
@@ -141,9 +155,21 @@ jobs:
             gradle wrapper --gradle-version 8.7 --distribution-type bin
           fi
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
 
-      - name: 6. Upload APK Artifact
+          ATTEMPT=1
+          MAX_ATTEMPTS=4
+          until ./gradlew assembleDebug --no-daemon --stacktrace; do
+            if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+              echo "Gradle build failed after $MAX_ATTEMPTS attempts."
+              exit 1
+            fi
+            SLEEP_SEC=$((ATTEMPT * 15))
+            echo "Rate limit or transient error on attempt $ATTEMPT. Retrying in ${SLEEP_SEC}s..."
+            sleep "$SLEEP_SEC"
+            ATTEMPT=$((ATTEMPT + 1))
+          done
+
+      - name: 7. Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Smart-gyan-Self-Study-APK
