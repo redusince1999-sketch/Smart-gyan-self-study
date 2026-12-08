@@ -7873,5 +7873,308 @@ ${material.slice(0, 10000)}`
       });
     })();
   </script>
+
+<script>
+(function() {
+  let sprintLangMode = "auto"; // "auto" | "hi" | "en"
+  let sprintTtsTimer = null;
+
+  function speakViaMobileSpeechSystem(rawText, langOverride, rateVal, onFinishCallback) {
+    const clean = String(rawText || "")
+      .replace(/https?:\/\/[^\s]+/gi, " ")
+      .replace(/[#>*_`•📌【】🧮📐]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return false;
+
+    const targetLocale = (langOverride === "hi" || langOverride === "en")
+      ? (langOverride === "hi" ? "hi-IN" : "en-IN")
+      : detectLanguage(clean);
+    const rate = parseFloat(rateVal || "1") || 1.0;
+
+    if (window.AndroidTTS && typeof window.AndroidTTS.speak === "function") {
+      try {
+        window.AndroidTTS.speak(clean, targetLocale, rate);
+        if (typeof onFinishCallback === "function") {
+          const estMs = Math.max(2500, Math.round((clean.split(/\s+/).length * 380) / rate));
+          clearTimeout(sprintTtsTimer);
+          sprintTtsTimer = setTimeout(onFinishCallback, estMs);
+        }
+        return true;
+      } catch (e) {}
+    }
+
+    if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined") {
+      try {
+        window.speechSynthesis.cancel();
+        const chunks = splitTextIntoSpeechChunks(clean, 175);
+        let idx = 0;
+        const nextFn = () => {
+          if (idx >= chunks.length) {
+            if (typeof onFinishCallback === "function") onFinishCallback();
+            return;
+          }
+          const utt = new SpeechSynthesisUtterance(chunks[idx]);
+          utt.lang = targetLocale;
+          utt.rate = rate;
+          const voices = window.speechSynthesis.getVoices() || [];
+          const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(targetLocale.slice(0, 2).toLowerCase()));
+          if (match) utt.voice = match;
+          utt.onend = () => { idx++; nextFn(); };
+          utt.onerror = () => { idx++; nextFn(); };
+          window.speechSynthesis.speak(utt);
+        };
+        nextFn();
+        return true;
+      } catch (e) {}
+    }
+    return false;
+  }
+
+  function stopMobileSpeechSystem() {
+    clearTimeout(sprintTtsTimer);
+    try { if (window.AndroidTTS && typeof window.AndroidTTS.stop === "function") window.AndroidTTS.stop(); } catch (e) {}
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  }
+
+  const _origPlayTTS = window.playTTS;
+  window.playTTS = async function() {
+    const st = appState.subtopics.find((s) => s.id === navState.subtopicId);
+    const activeNote = noteLangMode !== "original" && st && st.translations && st.translations[noteLangMode] ? st.translations[noteLangMode] : "";
+    const orgDomEl = document.getElementById("organizedContentDisplay");
+    const domTxt = (orgDomEl && orgDomEl.innerText && !orgDomEl.innerText.includes("अभी कोई कंटेंट सेव नहीं है")) ? orgDomEl.innerText.trim() : "";
+    const txt = activeNote || domTxt || (st && (st.organizedText || st.rawText)) || "";
+    if (!txt.trim()) {
+      showToast("पढ़ने के लिए कोई कंटेंट नहीं है।", true);
+      return;
+    }
+    const rate = document.getElementById("ttsRateSelect")?.value || "1";
+    if (speakViaMobileSpeechSystem(txt, null, rate, null)) {
+      showToast("🔊 Mobile Speech Synthesis से आवाज़ शुरू...");
+    } else if (typeof _origPlayTTS === "function") {
+      await _origPlayTTS();
+    }
+  };
+
+  const _origStopTTS = window.stopTTS;
+  window.stopTTS = async function() {
+    stopMobileSpeechSystem();
+    if (typeof _origStopTTS === "function") { try { await _origStopTTS(); } catch (e) {} }
+  };
+
+  // Fix PDF opening in subtopics
+  window.openPdfDocument = function(pdfIdx) {
+    const st = appState.subtopics.find((s) => s.id === navState.subtopicId);
+    if (!st || !Array.isArray(st.pdfs) || !st.pdfs[pdfIdx]) {
+      showToast("PDF फ़ाइल नहीं मिली।", true);
+      return;
+    }
+    const pdfItem = st.pdfs[pdfIdx];
+    const dataUrl = pdfItem.dataUrl || "";
+    if (!dataUrl) {
+      showToast("PDF डेटा खाली है।", true);
+      return;
+    }
+    try {
+      const bUrl = dataUrlToBlobUrl(dataUrl, "application/pdf") || dataUrl;
+      const modal = document.getElementById("pdfViewerModal");
+      const frame = document.getElementById("pdfViewerFrame");
+      const titleEl = document.getElementById("pdfViewerTitle");
+      const extLink = document.getElementById("pdfExternalTabLink");
+      if (titleEl) titleEl.textContent = `📄 ${pdfItem.name || "PDF Document"}`;
+      if (extLink) {
+        extLink.href = bUrl;
+        extLink.download = pdfItem.name || "document.pdf";
+      }
+      if (frame) {
+        frame.src = bUrl;
+      }
+      if (modal) modal.classList.add("open");
+    } catch (e) {
+      showToast("PDF खोलने में समस्या आई।", true);
+    }
+  };
+
+  async function runImageOcrIntoContentBox(dataUrl, imgLabel = "Image") {
+    if (!dataUrl) return;
+    if (!aiSettings || !aiSettings.apiKey) {
+      showToast("Image OCR के लिए ⚙️ Settings में API Key डालें!", true);
+      return;
+    }
+    const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+    const mime = (dataUrl.match(/^data:([^;]+);/) || ["", "image/jpeg"])[1];
+    if (!b64) return;
+    showToast(`🔍 ${imgLabel} का OCR हो रहा है...`);
+    const res = await callGeminiParts([
+      { inlineData: { mimeType: mime, data: b64 } },
+      { text: 'Extract all readable Hindi and English text from this image accurately. Return ONLY JSON: {"ocrText":"..."}' }
+    ]);
+    let extracted = "";
+    if (res && res.text) {
+      try {
+        const m = res.text.match(/\{[\s\S]*\}/);
+        const p = JSON.parse(m ? m[0] : res.text);
+        if (p && typeof p.ocrText === "string") extracted = p.ocrText.trim();
+      } catch (e) {}
+    }
+    if (!extracted) {
+      showToast(`${imgLabel} से टेक्स्ट नहीं निकल सका।`, true);
+      return;
+    }
+    const ta = document.getElementById("rawContentInput");
+    const st = appState.subtopics.find((s) => s.id === navState.subtopicId);
+    const merged = (ta && ta.value && ta.value.trim()) ? `${ta.value.trim()}\n\n${extracted}` : extracted;
+    if (ta) ta.value = merged;
+    if (st) { st.rawText = merged; await saveAppState(); }
+    if (ta) ta.scrollIntoView({ behavior: "smooth" });
+    showToast(`✅ ${imgLabel} का OCR 'Content लिखें' बॉक्स में जुड़ गया!`);
+  }
+
+  async function convertLargePdfToImagesAndOcr(pdfIdx) {
+    const st = appState.subtopics.find((s) => s.id === navState.subtopicId);
+    if (!st || !Array.isArray(st.pdfs) || !st.pdfs[pdfIdx]) return;
+    const pdfItem = st.pdfs[pdfIdx];
+    if (!aiSettings || !aiSettings.apiKey) {
+      showToast("बड़ी PDF OCR के लिए ⚙️ Settings में API Key डालें!", true);
+      return;
+    }
+    const b64 = pdfItem.dataUrl && pdfItem.dataUrl.includes(",") ? pdfItem.dataUrl.split(",")[1] : "";
+    if (!b64) return;
+    showToast("📄 बड़ी PDF को Image Segments में बांटकर OCR किया जा रहा है...");
+    const sliceLen = Math.ceil(b64.length / 3);
+    const parts = [b64.slice(0, sliceLen), b64.slice(sliceLen, sliceLen * 2), b64.slice(sliceLen * 2)].filter(Boolean);
+    const combinedSections = [];
+
+    for (let i = 0; i < parts.length; i++) {
+      showToast(`🖼️ PDF Image Segment ${i + 1}/${parts.length} OCR हो रहा है...`);
+      const res = await callGeminiParts([
+        { inlineData: { mimeType: "application/pdf", data: parts[i] } },
+        { text: `Extract all study notes, headings, and facts from PDF segment ${i + 1} into clean Hindi/English notes. Return ONLY JSON: {"notes":"..."}` }
+      ]);
+      if (res && res.text) {
+        try {
+          const m = res.text.match(/\{[\s\S]*\}/);
+          const p = JSON.parse(m ? m[0] : res.text);
+          if (p && typeof p.notes === "string" && p.notes.trim()) {
+            combinedSections.push(`📌 PDF Segment ${i + 1} Notes\n${p.notes.trim()}`);
+          }
+        } catch (e) {}
+      }
+    }
+
+    if (!combinedSections.length) {
+      showToast("बड़ी PDF से Combined Notes नहीं बन सके।", true);
+      return;
+    }
+
+    const finalCombined = combinedSections.join("\n\n");
+    const ta = document.getElementById("rawContentInput");
+    const merged = (ta && ta.value && ta.value.trim()) ? `${ta.value.trim()}\n\n${finalCombined}` : finalCombined;
+    if (ta) ta.value = merged;
+    st.rawText = merged;
+    await saveAppState();
+    if (ta) ta.scrollIntoView({ behavior: "smooth" });
+    showToast(`✅ बड़ी PDF के ${combinedSections.length} हिस्सों का OCR मिलाकर Combined Notes जुड़ गए!`);
+  }
+
+  const _origRenderImages = window.renderSubtopicImages;
+  window.renderSubtopicImages = function(st) {
+    if (typeof _origRenderImages === "function") _origRenderImages(st);
+    const grid = document.getElementById("subtopicImagesGrid");
+    if (!grid || !st) return;
+    Array.from(grid.children).forEach((card, idx) => {
+      const imgObj = (st.images || [])[idx];
+      if (!imgObj || card.querySelector(".sg-img-ocr-btn")) return;
+      const ocrBtn = document.createElement("button");
+      ocrBtn.type = "button";
+      ocrBtn.className = "btn btn-accent btn-sm sg-img-ocr-btn";
+      ocrBtn.style.cssText = "width:100%; border-radius:0 0 12px 12px; font-size:0.74rem; padding:5px 6px;";
+      ocrBtn.textContent = "🔍 Image OCR → Content";
+      ocrBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        runImageOcrIntoContentBox(imgObj.dataUrl, imgObj.name || `Image ${idx + 1}`);
+      };
+      card.appendChild(ocrBtn);
+    });
+  };
+
+  const _origRenderPdfs = window.renderSubtopicPdfs;
+  window.renderSubtopicPdfs = function(st) {
+    if (typeof _origRenderPdfs === "function") _origRenderPdfs(st);
+    const list = document.getElementById("subtopicPdfList");
+    if (!list || !st) return;
+    Array.from(list.children).forEach((card, idx) => {
+      if (card.querySelector(".sg-large-pdf-ocr-btn")) return;
+      const bigBtn = document.createElement("button");
+      bigBtn.type = "button";
+      bigBtn.className = "btn btn-warning btn-sm sg-large-pdf-ocr-btn";
+      bigBtn.style.marginTop = "4px";
+      bigBtn.textContent = "🖼️ बड़ी PDF → Image OCR Combined Notes";
+      bigBtn.onclick = () => convertLargePdfToImagesAndOcr(idx);
+      card.appendChild(bigBtn);
+    });
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const spView = document.getElementById("sprintView");
+    const spContainer = document.getElementById("sprintLessonContainer");
+    if (spView && spContainer && !document.getElementById("sprintTtsAndLangBar")) {
+      const bar = document.createElement("div");
+      bar.id = "sprintTtsAndLangBar";
+      bar.className = "tts-bar";
+      bar.style.marginBottom = "12px";
+      bar.innerHTML = `
+        <button type="button" class="btn btn-primary btn-sm" id="sprintTtsPlayBtn">🔊 Sprint TTS</button>
+        <button type="button" class="btn btn-warning btn-sm" id="sprintTtsPauseBtn">⏸ Pause</button>
+        <button type="button" class="btn btn-danger btn-sm" id="sprintTtsStopBtn">⏹ Stop</button>
+        <button type="button" class="btn btn-accent btn-sm" id="sprintLangToggleBtn">🌐 HI / EN</button>
+        <span class="info-chip" id="sprintLangStatusBadge">Lang: Auto</span>
+      `;
+      spView.querySelector(".panel")?.insertBefore(bar, spContainer);
+
+      document.getElementById("sprintTtsPlayBtn").onclick = () => {
+        const storyTxt = document.getElementById("sprintLessonContainer")?.innerText || "";
+        const rate = document.getElementById("ttsRateSelect")?.value || "1";
+        const langArg = sprintLangMode === "hi" ? "hi" : sprintLangMode === "en" ? "en" : null;
+        if (speakViaMobileSpeechSystem(storyTxt, langArg, rate, null)) {
+          showToast("🔊 Sprint TTS शुरू...");
+        } else {
+          showToast("पढ़ने के लिए Sprint लेसन उपलब्ध नहीं है।", true);
+        }
+      };
+
+      document.getElementById("sprintTtsPauseBtn").onclick = () => {
+        stopMobileSpeechSystem();
+        showToast("⏸ Sprint TTS Paused");
+      };
+
+      document.getElementById("sprintTtsStopBtn").onclick = () => {
+        stopMobileSpeechSystem();
+        showToast("⏹ Sprint TTS Stopped");
+      };
+
+      document.getElementById("sprintLangToggleBtn").onclick = async () => {
+        sprintLangMode = sprintLangMode === "hi" ? "en" : "hi";
+        const badge = document.getElementById("sprintLangStatusBadge");
+        if (badge) badge.textContent = sprintLangMode === "hi" ? "Lang: हिन्दी (HI)" : "Lang: English (EN)";
+
+        const storyEl = document.querySelector("#sprintLessonContainer > div");
+        if (storyEl && aiSettings && aiSettings.apiKey) {
+          const curTxt = storyEl.innerText || "";
+          if (curTxt.trim()) {
+            showToast(sprintLangMode === "hi" ? "🌐 Sprint Lesson को हिन्दी में बदल रहा है..." : "🌐 Translating Sprint Lesson to English...");
+            try {
+              const translated = await translateTextWithGemini(curTxt, sprintLangMode);
+              if (translated) storyEl.innerText = translated;
+            } catch (e) {}
+          }
+        }
+        showToast(sprintLangMode === "hi" ? "🇮🇳 Sprint: हिन्दी" : "🇬🇧 Sprint: English");
+      };
+    }
+  });
+})();
+</script>
+
 </body>
 </html>
