@@ -84,7 +84,7 @@ public class MainActivity extends AppCompatActivity {
                 ? new Locale("hi", "IN") : new Locale("en", "IN");
         int avail = ttsEngine.isLanguageAvailable(targetLocale);
         if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
-            targetLocale = lang != null && lang.toLowerCase(Locale.ROOT).startsWith("hi")
+            targetLocale = (lang != null && lang.toLowerCase(Locale.ROOT).startsWith("hi"))
                     ? Locale.forLanguageTag("hi") : Locale.ENGLISH;
         }
         ttsEngine.setLanguage(targetLocale);
@@ -150,13 +150,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void notifyWebSpeechRecognized(final String transcript) {
         if (webView == null || transcript == null) return;
-        final String escaped = transcript
-                .replace("\", "\\")
-                .replace("'", "\'")
-                .replace("
-", " ")
-                .replace("
-", " ");
+        String noBackslash = transcript.replace("\\", "");
+        String noSingleQuote = noBackslash.replace("'", " ");
+        String noLf = noSingleQuote.replace("\n", " ");
+        final String escaped = noLf.replace("\r", " ");
         runOnUiThread(() -> {
             String js = "if (window.onNativeSpeechResult) window.onNativeSpeechResult('" + escaped + "');";
             webView.evaluateJavascript(js, null);
@@ -456,4 +453,4 @@ public class MainActivity extends AppCompatActivity {
         if (ttsEngine != null) { ttsEngine.stop(); ttsEngine.shutdown(); ttsEngine = null; }
         super.onDestroy();
     }
-                        }
+                                           }
