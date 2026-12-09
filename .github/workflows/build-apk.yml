@@ -151,9 +151,13 @@ jobs:
           package com.smartgyan.selfstudy;
 
           import android.annotation.SuppressLint;
+          import android.app.AlertDialog;
           import android.content.Intent;
           import android.net.Uri;
           import android.os.Bundle;
+          import android.os.Message;
+          import android.webkit.JsPromptResult;
+          import android.webkit.JsResult;
           import android.webkit.PermissionRequest;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
@@ -161,6 +165,7 @@ jobs:
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.widget.EditText;
           import androidx.activity.OnBackPressedCallback;
           import androidx.appcompat.app.AppCompatActivity;
 
@@ -177,9 +182,12 @@ jobs:
 
                   webView = new WebView(this);
                   setContentView(webView);
+                  WebView.setWebContentsDebuggingEnabled(true);
 
                   WebSettings settings = webView.getSettings();
                   settings.setJavaScriptEnabled(true);
+                  settings.setJavaScriptCanOpenWindowsAutomatically(true);
+                  settings.setSupportMultipleWindows(true);
                   settings.setDomStorageEnabled(true);
                   settings.setDatabaseEnabled(true);
                   settings.setAllowFileAccess(true);
@@ -204,6 +212,51 @@ jobs:
                   });
 
                   webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                          WebView.HitTestResult result = view.getHitTestResult();
+                          String data = result != null ? result.getExtra() : null;
+                          if (data != null) {
+                              view.loadUrl(data);
+                          }
+                          return false;
+                      }
+
+                      @Override
+                      public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                          new AlertDialog.Builder(MainActivity.this)
+                                  .setMessage(message)
+                                  .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm())
+                                  .setOnCancelListener(dialog -> result.cancel())
+                                  .show();
+                          return true;
+                      }
+
+                      @Override
+                      public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                          new AlertDialog.Builder(MainActivity.this)
+                                  .setMessage(message)
+                                  .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm())
+                                  .setNegativeButton(android.R.string.cancel, (dialog, which) -> result.cancel())
+                                  .setOnCancelListener(dialog -> result.cancel())
+                                  .show();
+                          return true;
+                      }
+
+                      @Override
+                      public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                          final EditText input = new EditText(MainActivity.this);
+                          input.setText(defaultValue);
+                          new AlertDialog.Builder(MainActivity.this)
+                                  .setMessage(message)
+                                  .setView(input)
+                                  .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm(input.getText().toString()))
+                                  .setNegativeButton(android.R.string.cancel, (dialog, which) -> result.cancel())
+                                  .setOnCancelListener(dialog -> result.cancel())
+                                  .show();
+                          return true;
+                      }
+
                       @Override
                       public void onPermissionRequest(final PermissionRequest request) {
                           runOnUiThread(() -> request.grant(request.getResources()));
