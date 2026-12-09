@@ -1,4 +1,4 @@
-package com.smartgyan.selfstudy;
+lpackage com.smartgyan.selfstudy;
 
 import android.Manifest;
 import android.content.Intent;
@@ -47,6 +47,7 @@ public class MainActivity extends AppCompatActivity {
     private TextToSpeech ttsEngine;
     private boolean ttsReady = false;
     private boolean ttsPaused = false;
+    private boolean triedGoogleEngine = false;
     private String pendingTtsText = null;
     private String pendingTtsLang = "hi-IN";
     private float pendingTtsRate = 1.0f;
@@ -63,7 +64,7 @@ public class MainActivity extends AppCompatActivity {
         StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder().build());
         webView = new WebView(this);
         setContentView(webView);
-        initTextToSpeech();
+        initTextToSpeech(true);
         requestRuntimeMediaPermissionsIfNeeded();
         configureWebView(webView);
         webView.loadUrl("file:///android_asset/index.html");
@@ -91,16 +92,62 @@ public class MainActivity extends AppCompatActivity {
         ttsEngine.setSpeechRate(rate > 0.2f ? rate : 1.0f);
     }
 
+    private List<String> splitForAndroidTts(String text, int maxChunkLen) {
+        List<String> out = new ArrayList<>();
+        if (text == null) return out;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return out;
+        if (trimmed.length() <= maxChunkLen) {
+            out.add(trimmed);
+            return out;
+        }
+        int start = 0;
+        int len = trimmed.length();
+        while (start < len) {
+            int end = Math.min(len, start + maxChunkLen);
+            if (end < len) {
+                int splitPos = -1;
+                for (int i = end; i > start + (maxChunkLen / 2); i--) {
+                    char ch = trimmed.charAt(i - 1);
+                    if (ch == '।' || ch == '.' || ch == '?' || ch == '!' || ch == '
+' || ch == ' ') {
+                        splitPos = i;
+                        break;
+                    }
+                }
+                if (splitPos > start) {
+                    end = splitPos;
+                }
+            }
+            String piece = trimmed.substring(start, end).trim();
+            if (!piece.isEmpty()) {
+                out.add(piece);
+            }
+            start = end;
+        }
+        return out;
+    }
+
     private void speakImmediatelyOnEngine(String text, String lang, float rate) {
         if (ttsEngine == null || text == null || text.trim().isEmpty()) return;
         ttsPaused = false;
         applyTtsLocaleAndRate(lang, rate);
-        Bundle params = new Bundle();
-        params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "sg_google_tts");
-        ttsEngine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "sg_google_tts");
+
+        List<String> chunks = splitForAndroidTts(text, 260);
+        if (chunks.isEmpty()) return;
+
+        for (int i = 0; i < chunks.size(); i++) {
+            String uttId = "sg_google_tts_" + i;
+            Bundle params = new Bundle();
+            params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, uttId);
+            int queueMode = (i == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+            ttsEngine.speak(chunks.get(i), queueMode, params, uttId);
+        }
     }
 
-    private void initTextToSpeech() {
+    private void initTextToSpeech(boolean preferGoogleEngine) {
+        ttsReady = false;
+        triedGoogleEngine = preferGoogleEngine;
         TextToSpeech.OnInitListener initListener = status -> {
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true;
@@ -130,10 +177,19 @@ public class MainActivity extends AppCompatActivity {
                     pendingTtsText = null;
                     speakImmediatelyOnEngine(toSpeak, pLang, pRate);
                 }
+            } else if (preferGoogleEngine) {
+                // Fallback to default system TTS engine if com.google.android.tts failed to initialize
+                if (ttsEngine != null) {
+                    try { ttsEngine.shutdown(); } catch (Exception ignored) {}
+                    ttsEngine = null;
+                }
+                initTextToSpeech(false);
+            } else {
+                notifyWebTtsEvent("error", "init_failed");
             }
         };
 
-        if (isPackageInstalled(GOOGLE_TTS_ENGINE)) {
+        if (preferGoogleEngine && isPackageInstalled(GOOGLE_TTS_ENGINE)) {
             ttsEngine = new TextToSpeech(this, initListener, GOOGLE_TTS_ENGINE);
         } else {
             ttsEngine = new TextToSpeech(this, initListener);
@@ -272,7 +328,7 @@ public class MainActivity extends AppCompatActivity {
                 pendingTtsRate = rate > 0.2f ? rate : 1.0f;
                 if (ttsEngine == null) {
                     pendingTtsText = text;
-                    initTextToSpeech();
+                    initTextToSpeech(true);
                     return;
                 }
                 if (!ttsReady) {
@@ -453,4 +509,4 @@ public class MainActivity extends AppCompatActivity {
         if (ttsEngine != null) { ttsEngine.stop(); ttsEngine.shutdown(); ttsEngine = null; }
         super.onDestroy();
     }
-                              }
+}
