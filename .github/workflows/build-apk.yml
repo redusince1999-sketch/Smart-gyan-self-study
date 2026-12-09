@@ -45,6 +45,8 @@ jobs:
       - name: 5. Prepare Gradle Android Project & Sync Assets
         run: |
           set -e
+          rm -f android/app/src/main/java/com/smartgyan/selfstudy/MainActivity.java \
+                android/app/src/main/java/com/smartgyan/selfstudy/Mainactivity.java
           mkdir -p android/app/src/main/java/com/smartgyan/selfstudy android/app/src/main/assets
 
           cat <<'EOF' > android/settings.gradle
@@ -75,7 +77,7 @@ jobs:
           cat <<'EOF' > android/gradle.properties
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           android.useAndroidX=true
-          org.gradle.daemon=false
+          android.daemon=false
           EOF
 
           cat <<'EOF' > android/app/build.gradle
