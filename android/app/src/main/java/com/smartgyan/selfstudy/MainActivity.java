@@ -3,6 +3,7 @@ package com.smartgyan.selfstudy;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
@@ -40,11 +41,16 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_MEDIA_PERMS = 2001;
     private static final int REQ_FILE_CHOOSER = 2002;
     private static final int REQ_SPEECH_RECOGNIZER = 2003;
+    private static final String GOOGLE_TTS_ENGINE = "com.google.android.tts";
 
     private WebView webView;
     private TextToSpeech ttsEngine;
     private boolean ttsReady = false;
     private boolean ttsPaused = false;
+    private String pendingTtsText = null;
+    private String pendingTtsLang = "hi-IN";
+    private float pendingTtsRate = 1.0f;
+
     private MediaRecorder mediaRecorder;
     private File currentAudioFile;
     private boolean isRecordingNative = false;
@@ -63,31 +69,75 @@ public class MainActivity extends AppCompatActivity {
         webView.loadUrl("file:///android_asset/index.html");
     }
 
+    private boolean isPackageInstalled(String pkgName) {
+        try {
+            getPackageManager().getPackageInfo(pkgName, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void applyTtsLocaleAndRate(String lang, float rate) {
+        if (ttsEngine == null) return;
+        Locale targetLocale = (lang != null && lang.toLowerCase(Locale.ROOT).startsWith("hi"))
+                ? new Locale("hi", "IN") : new Locale("en", "IN");
+        int avail = ttsEngine.isLanguageAvailable(targetLocale);
+        if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
+            targetLocale = lang != null && lang.toLowerCase(Locale.ROOT).startsWith("hi")
+                    ? Locale.forLanguageTag("hi") : Locale.ENGLISH;
+        }
+        ttsEngine.setLanguage(targetLocale);
+        ttsEngine.setSpeechRate(rate > 0.2f ? rate : 1.0f);
+    }
+
+    private void speakImmediatelyOnEngine(String text, String lang, float rate) {
+        if (ttsEngine == null || text == null || text.trim().isEmpty()) return;
+        ttsPaused = false;
+        applyTtsLocaleAndRate(lang, rate);
+        Bundle params = new Bundle();
+        params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "sg_google_tts");
+        ttsEngine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "sg_google_tts");
+    }
+
     private void initTextToSpeech() {
-        ttsEngine = new TextToSpeech(this, status -> {
+        TextToSpeech.OnInitListener initListener = status -> {
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true;
-                Locale hiIn = new Locale("hi", "IN");
-                int resHi = ttsEngine.setLanguage(hiIn);
-                if (resHi == TextToSpeech.LANG_MISSING_DATA || resHi == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    ttsEngine.setLanguage(Locale.ENGLISH);
+                applyTtsLocaleAndRate(pendingTtsLang, pendingTtsRate);
+                if (ttsEngine != null) {
+                    ttsEngine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override
+                        public void onStart(String utteranceId) {
+                            notifyWebTtsEvent("start", utteranceId);
+                        }
+
+                        @Override
+                        public void onDone(String utteranceId) {
+                            notifyWebTtsEvent("done", utteranceId);
+                        }
+
+                        @Override
+                        public void onError(String utteranceId) {
+                            notifyWebTtsEvent("error", utteranceId);
+                        }
+                    });
                 }
-                ttsEngine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override
-                    public void onStart(String utteranceId) {}
-
-                    @Override
-                    public void onDone(String utteranceId) {
-                        notifyWebTtsEvent("done", utteranceId);
-                    }
-
-                    @Override
-                    public void onError(String utteranceId) {
-                        notifyWebTtsEvent("error", utteranceId);
-                    }
-                });
+                if (pendingTtsText != null && !pendingTtsText.trim().isEmpty()) {
+                    String toSpeak = pendingTtsText;
+                    String pLang = pendingTtsLang;
+                    float pRate = pendingTtsRate;
+                    pendingTtsText = null;
+                    speakImmediatelyOnEngine(toSpeak, pLang, pRate);
+                }
             }
-        });
+        };
+
+        if (isPackageInstalled(GOOGLE_TTS_ENGINE)) {
+            ttsEngine = new TextToSpeech(this, initListener, GOOGLE_TTS_ENGINE);
+        } else {
+            ttsEngine = new TextToSpeech(this, initListener);
+        }
     }
 
     private void notifyWebTtsEvent(final String eventName, final String uttId) {
@@ -101,10 +151,12 @@ public class MainActivity extends AppCompatActivity {
     private void notifyWebSpeechRecognized(final String transcript) {
         if (webView == null || transcript == null) return;
         final String escaped = transcript
-                .replace("\\", "\\\\")
-                .replace("'", "\\'")
-                .replace("\n", " ")
-                .replace("\r", " ");
+                .replace("\", "\\")
+                .replace("'", "\'")
+                .replace("
+", " ")
+                .replace("
+", " ");
         runOnUiThread(() -> {
             String js = "if (window.onNativeSpeechResult) window.onNativeSpeechResult('" + escaped + "');";
             webView.evaluateJavascript(js, null);
@@ -219,23 +271,18 @@ public class MainActivity extends AppCompatActivity {
         public boolean speak(final String text, final String lang, final float rate) {
             if (text == null || text.trim().isEmpty()) return false;
             runOnUiThread(() -> {
-                if (!ttsReady || ttsEngine == null) {
+                pendingTtsLang = (lang != null && !lang.trim().isEmpty()) ? lang : "hi-IN";
+                pendingTtsRate = rate > 0.2f ? rate : 1.0f;
+                if (ttsEngine == null) {
+                    pendingTtsText = text;
                     initTextToSpeech();
+                    return;
                 }
-                if (ttsEngine != null) {
-                    ttsPaused = false;
-                    Locale targetLocale = (lang != null && lang.toLowerCase(Locale.ROOT).startsWith("hi"))
-                            ? new Locale("hi", "IN") : new Locale("en", "IN");
-                    int avail = ttsEngine.isLanguageAvailable(targetLocale);
-                    if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        targetLocale = Locale.ENGLISH;
-                    }
-                    ttsEngine.setLanguage(targetLocale);
-                    ttsEngine.setSpeechRate(rate > 0.2f ? rate : 1.0f);
-                    Bundle params = new Bundle();
-                    params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "sg_tts_utt");
-                    ttsEngine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "sg_tts_utt");
+                if (!ttsReady) {
+                    pendingTtsText = text;
+                    return;
                 }
+                speakImmediatelyOnEngine(text, pendingTtsLang, pendingTtsRate);
             });
             return true;
         }
@@ -244,6 +291,7 @@ public class MainActivity extends AppCompatActivity {
         public void pause() {
             runOnUiThread(() -> {
                 ttsPaused = true;
+                pendingTtsText = null;
                 if (ttsEngine != null) {
                     ttsEngine.stop();
                 }
@@ -254,6 +302,7 @@ public class MainActivity extends AppCompatActivity {
         public void stop() {
             runOnUiThread(() -> {
                 ttsPaused = false;
+                pendingTtsText = null;
                 if (ttsEngine != null) {
                     ttsEngine.stop();
                 }
@@ -274,7 +323,17 @@ public class MainActivity extends AppCompatActivity {
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 String targetLang = (langCode != null && langCode.toLowerCase(Locale.ROOT).startsWith("hi")) ? "hi-IN" : "en-IN";
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, targetLang);
-                intent.putExtra(RecognizerIntent.EXTRA_PROMPT, targetLang.startsWith("hi") ? "बोलें..." : "Speak now...");
+                intent.putExtra(RecognizerIntent.EXTRA_PROMPT, targetLang.startsWith("hi") ? "Google Speech से बोलें..." : "Speak with Google Speech...");
+
+                List<ResolveInfo> activities = getPackageManager().queryIntentActivities(intent, 0);
+                for (ResolveInfo info : activities) {
+                    if (info.activityInfo != null && info.activityInfo.packageName != null
+                            && info.activityInfo.packageName.toLowerCase(Locale.ROOT).contains("google")) {
+                        intent.setPackage(info.activityInfo.packageName);
+                        break;
+                    }
+                }
+
                 startActivityForResult(intent, REQ_SPEECH_RECOGNIZER);
                 return true;
             } catch (Exception e) {
@@ -397,4 +456,4 @@ public class MainActivity extends AppCompatActivity {
         if (ttsEngine != null) { ttsEngine.stop(); ttsEngine.shutdown(); ttsEngine = null; }
         super.onDestroy();
     }
-        }
+                        }
