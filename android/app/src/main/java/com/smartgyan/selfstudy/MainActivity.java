@@ -278,6 +278,25 @@ public class MainActivity extends AppCompatActivity {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = cb;
                 Intent intent = fileChooserParams.createIntent();
+                String[] acceptTypes = fileChooserParams != null ? fileChooserParams.getAcceptTypes() : null;
+                boolean wantsImage = false;
+                if (acceptTypes != null) {
+                    for (String t : acceptTypes) {
+                        if (t != null && t.toLowerCase(Locale.ROOT).contains("image")) {
+                            wantsImage = true;
+                            break;
+                        }
+                    }
+                }
+                if (wantsImage && fileChooserParams != null && fileChooserParams.isCaptureEnabled()) {
+                    try {
+                        Intent camIntent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                        if (camIntent.resolveActivity(getPackageManager()) != null) {
+                            startActivityForResult(camIntent, REQ_FILE_CHOOSER);
+                            return true;
+                        }
+                    } catch (Exception ignored) {}
+                }
                 try {
                     startActivityForResult(intent, REQ_FILE_CHOOSER);
                 } catch (Exception e) {
@@ -305,6 +324,26 @@ public class MainActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_FILE_CHOOSER && filePathCallback != null) {
             Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            if ((results == null || results.length == 0) && resultCode == RESULT_OK && data != null) {
+                if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                } else if (data.getExtras() != null && data.getExtras().get("data") instanceof android.graphics.Bitmap) {
+                    try {
+                        android.graphics.Bitmap bmp = (android.graphics.Bitmap) data.getExtras().get("data");
+                        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, baos);
+                        final String dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                        filePathCallback.onReceiveValue(null);
+                        filePathCallback = null;
+                        runOnUiThread(() -> {
+                            if (webView != null) {
+                                webView.evaluateJavascript("if (window.onNativeImageCaptured) window.onNativeImageCaptured('" + dataUrl + "');", null);
+                            }
+                        });
+                        return;
+                    } catch (Exception ignored) {}
+                }
+            }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
         } else if (requestCode == REQ_SPEECH_RECOGNIZER && resultCode == RESULT_OK && data != null) {
