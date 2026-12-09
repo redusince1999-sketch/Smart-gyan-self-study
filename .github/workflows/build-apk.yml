@@ -167,12 +167,12 @@ jobs:
             SLEEP_SEC=$((ATTEMPT * 15))
             echo "Rate limit or transient error on attempt $ATTEMPT. Retrying in ${SLEEP_SEC}s..."
             sleep "$SLEEP_SEC"
-             ATTEMPT=$((ATTEMPT + 1))
+                         ATTEMPT=$((ATTEMPT + 1))
           done
 
       - name: Show Keystore SHA-1
         run: |
-          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -i "SHA1:" || true
+          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA1:"
 
       - name: 7. Upload APK Artifact
         uses: actions/upload-artifact@v4
