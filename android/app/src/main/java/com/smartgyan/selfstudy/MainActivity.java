@@ -1,4 +1,4 @@
-lpackage com.smartgyan.selfstudy;
+package com.smartgyan.selfstudy;
 
 import android.Manifest;
 import android.content.Intent;
@@ -47,7 +47,6 @@ public class MainActivity extends AppCompatActivity {
     private TextToSpeech ttsEngine;
     private boolean ttsReady = false;
     private boolean ttsPaused = false;
-    private boolean triedGoogleEngine = false;
     private String pendingTtsText = null;
     private String pendingTtsLang = "hi-IN";
     private float pendingTtsRate = 1.0f;
@@ -109,8 +108,7 @@ public class MainActivity extends AppCompatActivity {
                 int splitPos = -1;
                 for (int i = end; i > start + (maxChunkLen / 2); i--) {
                     char ch = trimmed.charAt(i - 1);
-                    if (ch == '।' || ch == '.' || ch == '?' || ch == '!' || ch == '
-' || ch == ' ') {
+                    if (ch == '।' || ch == '.' || ch == '?' || ch == '!' || ch == '\n' || ch == ' ') {
                         splitPos = i;
                         break;
                     }
@@ -147,7 +145,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void initTextToSpeech(boolean preferGoogleEngine) {
         ttsReady = false;
-        triedGoogleEngine = preferGoogleEngine;
         TextToSpeech.OnInitListener initListener = status -> {
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true;
@@ -178,7 +175,6 @@ public class MainActivity extends AppCompatActivity {
                     speakImmediatelyOnEngine(toSpeak, pLang, pRate);
                 }
             } else if (preferGoogleEngine) {
-                // Fallback to default system TTS engine if com.google.android.tts failed to initialize
                 if (ttsEngine != null) {
                     try { ttsEngine.shutdown(); } catch (Exception ignored) {}
                     ttsEngine = null;
