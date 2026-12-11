@@ -72,7 +72,7 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           fi
 
-      - name: 5. Configure AndroidX & Build Debug APK
+      - name: 5. Configure AndroidX & Play Services Auth and Build Debug APK
         run: |
           set -e
           mkdir -p android/app/src/main/java/com/smartgyan/selfstudy \
@@ -169,6 +169,7 @@ jobs:
           dependencies {
             implementation "androidx.appcompat:appcompat:1.6.1"
             implementation "com.google.android.material:material:1.11.0"
+            implementation "com.google.android.gms:play-services-auth:21.2.0"
           }
           EOF
 
