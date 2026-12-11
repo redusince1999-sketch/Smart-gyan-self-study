@@ -72,12 +72,18 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           fi
 
-      - name: 5. Fix Gradle Plugin Conflict & Build Debug APK
+      - name: 5. Configure AndroidX & Build Debug APK
         run: |
           set -e
           mkdir -p android/app/src/main/java/com/smartgyan/selfstudy \
                    android/app/src/main/res/values \
                    android/gradle/wrapper
+
+          cat <<'EOF' > android/gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.enableJetifier=true
+          EOF
 
           if [ ! -f android/gradle/wrapper/gradle-wrapper.properties ]; then
             cat <<'EOF' > android/gradle/wrapper/gradle-wrapper.properties
@@ -259,4 +265,4 @@ jobs:
           name: Smart gyan Self Study v1.0.${{ github.run_number }}
           body: Automated APK release build #${{ github.run_number }}
           files: app-release.apk
-            
+          
