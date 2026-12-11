@@ -25,12 +25,11 @@ jobs:
           mkdir -p www android/app/src/main/assets
           if [ ! -f www/index.html ] && [ -f index.html ]; then
             cp index.html www/index.html
+          elif [ ! -f index.html ] && [ -f www/index.html ]; then
+            cp www/index.html index.html
           fi
-          if [ -f www/index.html ]; then
-            cp www/index.html android/app/src/main/assets/index.html
-          elif [ -f index.html ]; then
-            cp index.html android/app/src/main/assets/index.html
-          fi
+          test -f www/index.html
+          cp www/index.html android/app/src/main/assets/index.html
 
       - name: 3. Setup JDK 17
         uses: actions/setup-java@v4
@@ -71,23 +70,180 @@ jobs:
             export PATH="$SDK_BIN_DIR:$PATH"
             (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
             "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          else
-            echo "sdkmanager binary not found under $SDK_DIR; checking preinstalled platforms/build-tools"
-            ls -la "$SDK_DIR"
           fi
 
-      - name: 5. Build Debug APK
+      - name: 5. Scaffold Gradle Files if Missing & Build Debug APK
         run: |
           set -e
-          if [ -d "android" ]; then
-            cd android
+          mkdir -p android/app/src/main/java/com/smartgyan/selfstudy \
+                   android/app/src/main/res/values \
+                   android/gradle/wrapper
+
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.properties ]; then
+            cat <<'EOF' > android/gradle/wrapper/gradle-wrapper.properties
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+          networkTimeout=10000
+          validateDistributionUrl=true
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
           fi
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace
-          else
-            gradle assembleDebug --no-daemon --stacktrace
+
+          if [ ! -f android/settings.gradle ] && [ ! -f android/settings.gradle.kts ]; then
+            cat <<'EOF' > android/settings.gradle
+          pluginManagement {
+            repositories {
+              google()
+              mavenCentral()
+              gradlePluginPortal()
+            }
+          }
+
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
+
+          rootProject.name = "SmartGyanSelfStudy"
+          include(":app")
+          EOF
           fi
+
+          if [ ! -f android/build.gradle ] && [ ! -f android/build.gradle.kts ]; then
+            cat <<'EOF' > android/build.gradle
+          buildscript {
+            repositories {
+              google()
+              mavenCentral()
+            }
+            dependencies {
+              classpath "com.android.tools.build:gradle:8.3.2"
+            }
+          }
+
+          allprojects {
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
+
+          tasks.register("clean", Delete) {
+            delete rootProject.layout.buildDirectory
+          }
+          EOF
+          fi
+
+          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
+            cat <<'EOF' > android/app/build.gradle
+          plugins {
+            id "com.android.application" version "8.3.2"
+          }
+
+          android {
+            namespace "com.smartgyan.selfstudy"
+            compileSdk 34
+
+            defaultConfig {
+              applicationId "com.smartgyan.selfstudy"
+              minSdk 24
+              targetSdk 34
+              versionCode 6
+              versionName "1.0.6"
+            }
+
+            buildTypes {
+              release {
+                minifyEnabled false
+              }
+              debug {
+                minifyEnabled false
+              }
+            }
+
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+
+          dependencies {
+            implementation "androidx.appcompat:appcompat:1.6.1"
+            implementation "com.google.android.material:material:1.11.0"
+          }
+          EOF
+          fi
+
+          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
+            cat <<'EOF' > android/app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.RECORD_AUDIO" />
+            <uses-permission android:name="android.permission.CAMERA" />
+            <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+            <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+            <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+            <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+            <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
+            <application
+              android:allowBackup="true"
+              android:label="Smart gyan Self Study"
+              android:usesCleartextTraffic="true"
+              android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          fi
+
+          if [ ! -f android/app/src/main/java/com/smartgyan/selfstudy/MainActivity.java ]; then
+            cat <<'EOF' > android/app/src/main/java/com/smartgyan/selfstudy/MainActivity.java
+          package com.smartgyan.selfstudy;
+
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.appcompat.app.AppCompatActivity;
+
+          public class MainActivity extends AppCompatActivity {
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              WebView webView = new WebView(this);
+              WebSettings settings = webView.getSettings();
+              settings.setJavaScriptEnabled(true);
+              settings.setDomStorageEnabled(true);
+              settings.setAllowFileAccess(true);
+              webView.setWebViewClient(new WebViewClient());
+              webView.loadUrl("file:///android_asset/index.html");
+              setContentView(webView);
+            }
+          }
+          EOF
+          fi
+
+          cd android
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.7 --distribution-type bin
+          fi
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: 6. Stage APK as app-release.apk in Repo Root
         run: |
