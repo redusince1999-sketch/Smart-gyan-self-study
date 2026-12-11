@@ -1,0 +1,9 @@
+{
+  "appName": "Smart gyan Self Study",
+  "versionCode": 5,
+  "versionName": "1.0.5",
+  "apkUrl": "https://github.com/redusince1999-sketch/Smart-gyan-self-study/releases/latest/download/app-release.apk",
+  "rawUpdateJsonUrl": "https://raw.githubusercontent.com/redusince1999-sketch/Smart-gyan-self-study/main/update.json",
+  "fileName": "Smart-gyan-Self-Study-v1.0.5.apk",
+  "releaseNotes": "AI Doubt bright formatting + MCQ + TTS, hang-free lock reset, top revision tick & home Revision Manager, Sprint delete option, and Google Cloud Sync polish."
+}
