@@ -72,7 +72,7 @@ jobs:
             "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           fi
 
-      - name: 5. Scaffold Gradle Files if Missing & Build Debug APK
+      - name: 5. Fix Gradle Plugin Conflict & Build Debug APK
         run: |
           set -e
           mkdir -p android/app/src/main/java/com/smartgyan/selfstudy \
@@ -91,8 +91,7 @@ jobs:
           EOF
           fi
 
-          if [ ! -f android/settings.gradle ] && [ ! -f android/settings.gradle.kts ]; then
-            cat <<'EOF' > android/settings.gradle
+          cat <<'EOF' > android/settings.gradle
           pluginManagement {
             repositories {
               google()
@@ -112,10 +111,8 @@ jobs:
           rootProject.name = "SmartGyanSelfStudy"
           include(":app")
           EOF
-          fi
 
-          if [ ! -f android/build.gradle ] && [ ! -f android/build.gradle.kts ]; then
-            cat <<'EOF' > android/build.gradle
+          cat <<'EOF' > android/build.gradle
           buildscript {
             repositories {
               google()
@@ -126,23 +123,14 @@ jobs:
             }
           }
 
-          allprojects {
-            repositories {
-              google()
-              mavenCentral()
-            }
-          }
-
           tasks.register("clean", Delete) {
             delete rootProject.layout.buildDirectory
           }
           EOF
-          fi
 
-          if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
-            cat <<'EOF' > android/app/build.gradle
+          cat <<'EOF' > android/app/build.gradle
           plugins {
-            id "com.android.application" version "8.3.2"
+            id "com.android.application"
           }
 
           android {
@@ -177,7 +165,6 @@ jobs:
             implementation "com.google.android.material:material:1.11.0"
           }
           EOF
-          fi
 
           if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
             cat <<'EOF' > android/app/src/main/AndroidManifest.xml
@@ -272,4 +259,4 @@ jobs:
           name: Smart gyan Self Study v1.0.${{ github.run_number }}
           body: Automated APK release build #${{ github.run_number }}
           files: app-release.apk
-          
+            
