@@ -46,9 +46,35 @@ jobs:
           export ANDROID_SDK_ROOT="$SDK_DIR"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          mkdir -p "$SDK_DIR/licenses"
-          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
-          sdkmanager --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          mkdir -p "$SDK_DIR/licenses" "$HOME/.android"
+          touch "$HOME/.android/repositories.cfg"
+
+          SDKMANAGER=""
+          for cand in \
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_DIR/cmdline-tools/16.0/bin/sdkmanager" \
+            "$SDK_DIR/cmdline-tools/12.0/bin/sdkmanager" \
+            "$SDK_DIR/tools/bin/sdkmanager"; do
+            if [ -x "$cand" ]; then
+              SDKMANAGER="$cand"
+              break
+            fi
+          done
+
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$SDK_DIR" -name "sdkmanager" -type f -executable 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            SDK_BIN_DIR=$(dirname "$SDKMANAGER")
+            echo "$SDK_BIN_DIR" >> "$GITHUB_PATH"
+            export PATH="$SDK_BIN_DIR:$PATH"
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "sdkmanager binary not found under $SDK_DIR; checking preinstalled platforms/build-tools"
+            ls -la "$SDK_DIR"
+          fi
 
       - name: 5. Build Debug APK
         run: |
